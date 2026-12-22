@@ -1,108 +1,60 @@
-# biron
+# locat
 
-biron validates media types for sniff summary and reports problems in a stable, sortable format.
+HTTP security header checker: locat requests a URL and grades the response headers that protect browsers from common attacks.
 
-Sniff summary checks for media types (typescript, single file, no dependencies)
+## Scope
 
+It reads headers and cookies from one request and follows redirects. It does not crawl, inject or probe, so running it against a site you do not own is no more intrusive than visiting it.
 
-## Documentation
-
-- [Usage guide](./USAGE.md): commands, flags and exit codes
-- [Design notes](./DESIGN.md): scope and the decisions behind the output format
-- [FAQ](./FAQ.md): common questions about sniff summary
-- [Changelog](./CHANGELOG.md): what changed in each release
-- [Examples](./EXAMPLES.md): sample inputs and the reports they produce
-- [Releases](https://github.com/tahuq/biron/releases) and [wiki](https://github.com/tahuq/biron/wiki)
-
-## The problem
-
-Multipart boundaries must not appear inside any part body. That alone justifies a check. Add the fact that parameters like charset are part of the media type and change its meaning.
-
-## Setup
+## Usage
 
 ```sh
-npm install github:tahuq/biron
+locat https://shop.example.net
+locat --json --policy baseline https://preview.local/account
 ```
-
-Zero dependencies; requires Node 20 or newer.
-
-## Quick start
-
-```sh
-npx biron sample.mime
-```
-
-From code:
-
-```ts
-import { run } from "./index";
-
-process.exitCode = run(["--apply", "sample.mime"]);
-```
-
-Returns 0 if nothing was found, 1 if any check failed, 2 if the input could not be read.
-
-## Command-line options
-
-| Option | Effect |
-|---|---|
-| `--no-output` | only the exit status matters |
-| `--stop` | halt after the first failing check |
-| `--json` | emit a JSON array of findings |
-| `--first N` | check only the first N types |
 
 ## Checks
 
-- Application/octet-stream is the safe default for unknown binary data.
-- File extensions map to types differently across operating systems.
-- Type and subtype are case-insensitive, parameter values may not be.
+| Header | What is flagged |
+|---|---|
+| Strict-Transport-Security | absent, short max-age, missing subdomains |
+| Content-Security-Policy | `unsafe-inline`, wildcard sources, no `object-src` |
+| X-Content-Type-Options | anything other than `nosniff` |
+| Referrer-Policy | values that leak full URLs |
+| Set-Cookie | attributes left off session identifiers |
 
-## Common questions
+## Explanations
 
-**Why not a full framework?**
-This is meant to be dropped into a script without adding a dependency tree.
+A letter grade alone tempts people to paste headers until the score improves. Every finding therefore states the attack it enables in one sentence, so that `max-age=300` reads as a downgrade window reopening every five minutes. You can then decide whether the risk applies to your page at all.
 
-**Same input, same output?**
-Yes, byte for byte.
+## Redirect handling
 
-**Does it touch the original media types?**
-Never. Fixes, if requested, go to a new file.
+Headers on the intermediate responses matter. If the plain HTTP address redirects to a different host before upgrading to HTTPS, the original name never receives a transport security policy, and locat points at the specific hop.
 
-**CI friendly?**
-Yes; exit status plus optional JSON.
+## Policies
 
+The lenient profile fits blogs and brochures. `strict` expects a nonce or hash based content policy, preload eligible transport security and isolation headers for cross origin documents. A custom file can raise or lower any rule, which is useful when an embedded widget forces an exception you have already reviewed and accepted.
 
-## Not supported
+## Output and exit codes
 
-No automatic repair of broken types; they are listed instead.
+The terminal report lists failures first and passing checks last. JSON output carries the raw header values for diffing between environments. Exit status is 0 when nothing failed, 1 when a rule did and 2 when the request itself did not complete, including certificate errors, which are reported in full and never bypassed.
 
-## Reporting issues
+## Behind a proxy
 
-Open an issue with the smallest type that shows the problem.
+`HTTPS_PROXY` is respected, and headers added by a corporate middlebox are indistinguishable from real ones, so audit from outside when you can.
 
-## Reference
+## Comparing environments
 
-Multipart boundaries must not appear inside any part body. Parameters like charset are part of the media type and change its meaning. Application/octet-stream is the safe default for unknown binary data. File extensions map to types differently across operating systems. Type and subtype are case-insensitive, parameter values may not be. Browsers sniff content and may ignore a declared type unless nosniff is set.
+Pass two addresses with `--diff` and only the headers that differ are shown. This is the quickest way to notice that a content delivery network strips a policy which the application server sends correctly, a fault that no amount of reading the application code will reveal.
 
-## Example run
+## Trying a policy safely
 
-```
-[WARN] biron type=1 multipart boundaries must not appear inside any part body
-[OK] biron type=2 parameters like charset are part of the media type and chang
-[FIXABLE] biron type=3 application/octet-stream is the safe default for unknown bin
-[OK] biron type=4 file extensions map to types differently across operating sy
-[FIXABLE] biron type=5 type and subtype are case-insensitive, parameter values may 
-[OK] biron type=6 browsers sniff content and may ignore a declared type unless
-```
+A content security policy added all at once tends to break something. `--suggest` prints a report-only starting policy built from the script, style and image origins found in the returned page. Treat it as a draft, because resources loaded later by script cannot be seen from a single response.
 
-## How it is tested
+## Cookies
 
-Tests run every check against small inputs and compare the result with a golden file. Regressions get a new golden file.
+Session cookies are recognised by common names and by the absence of an expiry. Analytics cookies that scripts must read are reported at a lower level, since marking them HttpOnly would break their purpose.
 
-## Principles
+## Rate of use
 
-Everything is a command-line option. Results on stdout, errors on stderr. Fails closed; options open it up.
-
-## Releases
-
-- 0.1.0 published as a GitHub release.
+One request per address is polite enough for scheduled monitoring, such as a nightly run that alerts when a header disappears after a configuration change.
